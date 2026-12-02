@@ -242,4 +242,17 @@ class StructureTest {
         assertNull(dav.text("note-261008-1328.md"))
         assertNull(dav.text("note-261008-1328.assets/p.png"))
     }
+
+    @Test
+    fun `renaming rewrites only links that start with the note's assets folder`() {
+        dav.putFile("My note.md", "![a](My%20note.assets/a.png) ![b](NotMy note.assets/b.png)")
+        dav.putFile("My note.assets/a.png", "img")
+        sync()
+        val renamed = runBlocking { repo.rename("My note.md", "Other") }
+        assertEquals("Other.md", renamed)
+        assertEquals("![a](Other.assets/a.png) ![b](NotMy note.assets/b.png)", files.read(renamed))
+        sync()
+        assertEquals("![a](Other.assets/a.png) ![b](NotMy note.assets/b.png)", dav.text("Other.md"))
+        assertNotNull(dav.text("Other.assets/a.png"))
+    }
 }
