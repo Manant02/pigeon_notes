@@ -62,6 +62,9 @@ never silently overwritten. On a real conflict both versions are kept: the serve
 name and the local one is saved as a `(conflict …)` sibling. Syncing pauses while a note is open in
 the editor.
 
+WebDAV paths contain Nextcloud's internal user ID, which isn't the login name when you sign in with an
+email address. The first sync after a login asks the server for it (`/ocs/v2.php/cloud/user`).
+
 ## Building
 
 Toolchain: JDK 21, Android SDK with `platforms;android-37.2` and `build-tools;37.0.0`, and the

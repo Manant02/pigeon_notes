@@ -15,28 +15,38 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-/** Server connection details. The app password lives in app-private storage; this is a single-user device. */
+/**
+ * Server connection details. The app password lives in app-private storage; this is a single-user device.
+ *
+ * [loginName] is what the user signs in with and may be an email address. WebDAV paths need the
+ * internal [userId] instead, which the sync engine looks up once; null until it has.
+ */
 data class Account(
     val serverUrl: String,
     val loginName: String,
     val appPassword: String,
     val notesRoot: String,
+    val userId: String? = null,
 ) {
-    /** `https://host/remote.php/dav/files/<user>/Notes` without trailing slash. */
+    /** `https://host/remote.php/dav/files/<user id>/Notes` without trailing slash. */
     val davRoot: String
-        get() = serverUrl.trimEnd('/') + "/remote.php/dav/files/" + loginName + "/" + notesRoot.trim('/')
+        get() = serverUrl.trimEnd('/') + "/remote.php/dav/files/" + (userId ?: loginName) + "/" + notesRoot.trim('/')
 }
 
 /** What the sync engine needs from settings; an interface so tests can supply a fixed account. */
 interface AccountSource {
     suspend fun currentAccount(): Account?
     suspend fun markSynced(at: Long = System.currentTimeMillis())
+
+    /** Remembers the user id the server reported for [account]. */
+    suspend fun saveUserId(account: Account, userId: String)
 }
 
 class Settings(private val context: Context) : AccountSource {
     private object Keys {
         val serverUrl = stringPreferencesKey("server_url")
         val loginName = stringPreferencesKey("login_name")
+        val userId = stringPreferencesKey("user_id")
         val appPassword = stringPreferencesKey("app_password")
         val notesRoot = stringPreferencesKey("notes_root")
         val lastSync = longPreferencesKey("last_sync")
@@ -124,6 +134,7 @@ class Settings(private val context: Context) : AccountSource {
         context.dataStore.edit {
             it[Keys.serverUrl] = serverUrl.trimEnd('/')
             it[Keys.loginName] = loginName
+            it.remove(Keys.userId) // belongs to the previous login; looked up again on the next sync
             it[Keys.appPassword] = appPassword
             it[Keys.notesRoot] = notesRoot
         }
@@ -132,6 +143,7 @@ class Settings(private val context: Context) : AccountSource {
     suspend fun clearAccount() {
         context.dataStore.edit {
             it.remove(Keys.serverUrl); it.remove(Keys.loginName); it.remove(Keys.appPassword); it.remove(Keys.lastSync)
+            it.remove(Keys.userId)
         }
     }
 
@@ -139,11 +151,16 @@ class Settings(private val context: Context) : AccountSource {
         context.dataStore.edit { it[Keys.lastSync] = at }
     }
 
+    override suspend fun saveUserId(account: Account, userId: String) {
+        // The user may have logged out or in again while the server was being asked.
+        context.dataStore.edit { if (it.toAccount() == account) it[Keys.userId] = userId }
+    }
+
     private fun Preferences.toAccount(): Account? {
         val url = this[Keys.serverUrl] ?: return null
         val user = this[Keys.loginName] ?: return null
         val pw = this[Keys.appPassword] ?: return null
-        return Account(url, user, pw, this[Keys.notesRoot] ?: "/Notes")
+        return Account(url, user, pw, this[Keys.notesRoot] ?: "/Notes", this[Keys.userId])
     }
 
     companion object {

@@ -2,6 +2,7 @@ package ch.antoinette.pigeonnotes.data.sync
 
 import android.util.Log
 import ch.antoinette.pigeonnotes.data.local.FileStore
+import ch.antoinette.pigeonnotes.data.local.Account
 import ch.antoinette.pigeonnotes.data.local.AccountSource
 import ch.antoinette.pigeonnotes.data.local.db.LocalState
 import ch.antoinette.pigeonnotes.data.local.db.SyncDao
@@ -111,9 +112,9 @@ class SyncEngine(
         if (account == null) {
             _status.value = SyncStatus.NotConfigured; return
         }
-        val dav = WebDavClient(http, account)
         _status.value = SyncStatus.Syncing("Checking server…")
         try {
+            val dav = WebDavClient(http, if (account.userId == null) resolveUserId(account) else account)
             val stats = Pass(dav).run()
             settings.markSynced()
             _status.value = SyncStatus.Idle
@@ -129,6 +130,34 @@ class SyncEngine(
             _status.value = SyncStatus.Error(e.message ?: e.javaClass.simpleName)
             log("error: ${e.message}")
             runCatching { Log.e(TAG, "sync failed", e) }
+        }
+    }
+
+    /**
+     * Looks up the user id for the WebDAV path, once per login. Accounts saved before the app stored
+     * it synced through the login name, so their mirror is checked against the new path first.
+     */
+    private suspend fun resolveUserId(account: Account): Account {
+        val userId = WebDavClient(http, account).fetchUserId()
+        val resolved = account.copy(userId = userId)
+        if (userId != account.loginName) checkSameNotes(WebDavClient(http, resolved))
+        settings.saveUserId(account, userId)
+        log("user id: $userId")
+        return resolved
+    }
+
+    /**
+     * Stops the sync when most of what was synced at the top level is missing from the server folder.
+     * That means it is a different folder, and syncing would delete the local notes as "removed remotely".
+     */
+    private suspend fun checkSameNotes(dav: WebDavClient) {
+        val synced = dao.all().filter { it.baseEtag != null && it.path.isNotEmpty() && '/' !in it.path }
+        if (synced.isEmpty()) return
+        val onServer = dav.propfind("", depth = 1).map { it.path }.toSet()
+        val missing = synced.count { it.path !in onServer }
+        check(missing * 2 <= synced.size) {
+            "The notes folder on the server looks like a different one ($missing of ${synced.size} known " +
+                "files and folders are missing). Nothing was changed on either side."
         }
     }
 

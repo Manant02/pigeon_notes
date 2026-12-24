@@ -43,8 +43,9 @@ class StructureTest {
         files = FileStore(File(dir, "notes"))
         dao = FakeSyncDao()
         val account = object : AccountSource {
-            override suspend fun currentAccount() = Account(server.url("/").toString().trimEnd('/'), "me", "pw", "/Notes")
+            override suspend fun currentAccount() = Account(server.url("/").toString().trimEnd('/'), "me", "pw", "/Notes", "me")
             override suspend fun markSynced(at: Long) = Unit
+            override suspend fun saveUserId(account: Account, userId: String) = Unit
         }
         engine = SyncEngine(account, dao, files, OkHttpClient(), CoroutineScope(Dispatchers.Unconfined))
         repo = NotesRepository(files, dao, engine)
