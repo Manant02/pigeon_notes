@@ -23,6 +23,8 @@ class FakeDav(private val prefix: String = "/remote.php/dav/files/me/Notes") : D
     }
 
     val nodes = sortedMapOf<String, Node>()
+    /** The user id the OCS API reports for whoever is logged in. */
+    var userId = "me"
     private val counter = AtomicInteger(1)
     var requests = ArrayList<String>()
     val propfinds get() = requests.count { it.startsWith("PROPFIND") }
@@ -74,6 +76,13 @@ class FakeDav(private val prefix: String = "/remote.php/dav/files/me/Notes") : D
     }
 
     override fun dispatch(request: RecordedRequest): MockResponse {
+        if (request.url.encodedPath == "/ocs/v2.php/cloud/user") {
+            requests += "OCS user"
+            if (request.headers["OCS-APIRequest"] != "true") return MockResponse(code = 412)
+            return MockResponse(code = 200, body = """{"ocs":{"meta":{"status":"ok","statuscode":200},"data":{"id":"$userId"}}}""")
+        }
+        // Like Nextcloud: only the user id names a files folder, a login name (email) does not.
+        if (!request.url.encodedPath.startsWith(prefix)) return MockResponse(code = 404)
         val path = relPath(request)
         requests += "${request.method} $path"
         val ifMatch = request.headers["If-Match"]?.trim('"')

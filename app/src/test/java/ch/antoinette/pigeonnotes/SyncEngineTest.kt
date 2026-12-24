@@ -31,6 +31,7 @@ class SyncEngineTest {
     private lateinit var dao: FakeSyncDao
     private lateinit var engine: SyncEngine
     private lateinit var repo: NotesRepository
+    private lateinit var account: Account
 
     @Before
     fun setUp() {
@@ -39,11 +40,15 @@ class SyncEngineTest {
         dir = Files.createTempDirectory("pigeon").toFile()
         files = FileStore(File(dir, "notes"))
         dao = FakeSyncDao()
-        val account = object : AccountSource {
-            override suspend fun currentAccount() = Account(server.url("/").toString().trimEnd('/'), "me", "pw", "/Notes")
+        account = Account(server.url("/").toString().trimEnd('/'), "me", "pw", "/Notes", userId = "me")
+        val source = object : AccountSource {
+            override suspend fun currentAccount() = account
             override suspend fun markSynced(at: Long) = Unit
+            override suspend fun saveUserId(account: Account, userId: String) {
+                this@SyncEngineTest.account = account.copy(userId = userId)
+            }
         }
-        engine = SyncEngine(account, dao, files, OkHttpClient(), CoroutineScope(Dispatchers.Unconfined))
+        engine = SyncEngine(source, dao, files, OkHttpClient(), CoroutineScope(Dispatchers.Unconfined))
         repo = NotesRepository(files, dao, engine)
     }
 
@@ -255,6 +260,53 @@ class SyncEngineTest {
         // release() schedules the sync on the engine's (Unconfined) scope
         Thread.sleep(300)
         assertEquals("edited while open", dav.text("A.md"))
+    }
+
+    @Test
+    fun `a login by email syncs through the user id, looked up once`() {
+        dav.putFile("A.md", "one")
+        account = account.copy(loginName = "me@example.org", userId = null)
+        assertEquals(SyncStatus.Idle, sync())
+        assertEquals("one", files.read("A.md"))
+        assertEquals("me", account.userId)
+
+        dav.requests.clear()
+        assertEquals(SyncStatus.Idle, sync())
+        assertEquals(listOf("PROPFIND "), dav.requests)
+    }
+
+    @Test
+    fun `an existing mirror carries on with its pending edits once the user id is known`() {
+        dav.putFile("A.md", "one")
+        dav.putFile("Tech/B.md", "bee")
+        sync()
+        runBlocking { repo.save("A.md", "edited while sync was broken") }
+        account = account.copy(loginName = "me@example.org", userId = null)
+        dav.requests.clear()
+
+        assertEquals(SyncStatus.Idle, sync())
+        assertEquals("edited while sync was broken", dav.text("A.md"))
+        assertEquals("bee", files.read("Tech/B.md"))
+        assertTrue("nothing is downloaded again", dav.requests.none { it.startsWith("GET") })
+        assertTrue(files.root.list().orEmpty().none { "conflict" in it })
+    }
+
+    @Test
+    fun `a user id that leads to a different folder leaves the local notes alone`() {
+        dav.putFile("A.md", "one")
+        dav.putFile("Tech/B.md", "bee")
+        sync()
+        account = account.copy(loginName = "me@example.org", userId = null)
+        dav.delete("A.md"); dav.delete("Tech")
+        dav.putFile("Unrelated.md", "x")
+
+        repeat(2) {
+            assertTrue(sync() is SyncStatus.Error)
+            assertEquals("one", files.read("A.md"))
+            assertEquals("bee", files.read("Tech/B.md"))
+            assertNull("must be checked again next time", account.userId)
+        }
+        assertFalse(files.exists("Unrelated.md"))
     }
 
     @Test

@@ -12,6 +12,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
@@ -45,6 +47,29 @@ class WebDavClient(private val http: OkHttpClient, private val account: Account)
             .url(url(relPath, trailingSlash))
             .header("Authorization", auth)
             .header("User-Agent", USER_AGENT)
+
+    /**
+     * The internal id of the logged-in user, which is what `/remote.php/dav/files/<user id>/` needs.
+     * It differs from the login name when signing in with an email address.
+     */
+    suspend fun fetchUserId(): String = io {
+        val req = Request.Builder()
+            .url(account.serverUrl.trimEnd('/') + "/ocs/v2.php/cloud/user?format=json")
+            .header("Authorization", auth)
+            .header("User-Agent", USER_AGENT)
+            .header("OCS-APIRequest", "true")
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw resp.toException()
+            val id = try {
+                JSONObject(resp.body.string()).getJSONObject("ocs").getJSONObject("data").getString("id")
+            } catch (e: JSONException) {
+                throw DavException(resp.code, "Unexpected answer when asking for the user id: ${e.message}")
+            }
+            if (id.isBlank()) throw DavException(resp.code, "The server reported an empty user id")
+            id
+        }
+    }
 
     suspend fun propfind(relPath: String, depth: Int = 1): List<DavEntry> = io {
         val body = PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaType())
