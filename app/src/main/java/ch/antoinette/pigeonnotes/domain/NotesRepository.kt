@@ -249,9 +249,8 @@ class NotesRepository(
         // Another note in the folder (typically a conflict copy) may share the assets: then they stay put.
         if (files.exists(oldAssets) && !referencedByOtherNotes(oldAssets, except = path)) {
             val (oldPrefix, newPrefix) = assetLinkPrefix(oldAssets) to assetLinkPrefix(newAssets)
-            text = text
-                .replace(encodeLink(oldPrefix), encodeLink(newPrefix))
-                .replace(oldPrefix, newPrefix)
+            text = replacePathStarts(text, encodeLink(oldPrefix), encodeLink(newPrefix))
+            text = replacePathStarts(text, oldPrefix, newPrefix)
             files.move(oldAssets, newAssets)
             rekey(oldAssets, newAssets, isDir = true)
         }
@@ -317,6 +316,27 @@ class NotesRepository(
             }
         }
         return false
+    }
+
+    /**
+     * Replaces the occurrences of [old] in [text] that start a relative path (see [startsPath]), so
+     * that renaming `My note` leaves a link to `NotMy note.assets/` alone.
+     */
+    private fun replacePathStarts(text: String, old: String, new: String): String {
+        if (old.isEmpty() || old == new) return text
+        val out = StringBuilder(text.length)
+        var from = 0
+        var i = text.indexOf(old)
+        while (i >= 0) {
+            if (startsPath(text, i)) {
+                out.append(text, from, i).append(new)
+                from = i + old.length
+                i = text.indexOf(old, from)
+            } else {
+                i = text.indexOf(old, i + 1)
+            }
+        }
+        return out.append(text, from, text.length).toString()
     }
 
     private fun startsPath(text: String, at: Int): Boolean {
