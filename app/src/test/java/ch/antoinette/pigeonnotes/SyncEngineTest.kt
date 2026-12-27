@@ -7,6 +7,7 @@ import ch.antoinette.pigeonnotes.data.local.db.LocalState
 import ch.antoinette.pigeonnotes.data.sync.SyncEngine
 import ch.antoinette.pigeonnotes.data.sync.SyncStatus
 import ch.antoinette.pigeonnotes.domain.NotesRepository
+import ch.antoinette.pigeonnotes.domain.PagePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -107,6 +108,67 @@ class SyncEngineTest {
         val idxMkcol = dav.requests.indexOf("MKCOL Recipes")
         val idxPut = dav.requests.indexOf("PUT Recipes/Sub/Pasta.md")
         assertTrue(idxMkcol in 0 until idxPut)
+    }
+
+    @Test
+    fun `a folder deleted remotely keeps what was written in it here`() {
+        for (n in listOf("Clean", "Edited")) dav.putFile("Pages/Trip/$n.md", n)
+        dav.putFile("Pages/Trip/Edited.assets/map.png", "PNG")
+        dav.putFile("Pages/Trip/Old/Clean.md", "old")
+        dav.putFile("Pages/Trip_/Other.md", "another folder")
+        sync()
+        val new = runBlocking {
+            repo.save("Pages/Trip/Edited.md", "edited here")
+            repo.create("Pages/Trip/Days", "New", "written here")
+        }
+        dav.delete("Pages/Trip")
+        assertEquals(SyncStatus.Idle, sync())
+        sync()
+
+        assertEquals("edited here", files.read("Pages/Trip/Edited.md"))
+        assertEquals("written here", files.read(new))
+        assertEquals("edited here", dav.text("Pages/Trip/Edited.md"))
+        assertEquals("PNG", dav.text("Pages/Trip/Edited.assets/map.png"))
+        assertEquals("written here", dav.text(new))
+        assertFalse(files.exists("Pages/Trip/Clean.md"))
+        assertFalse(files.exists("Pages/Trip/Old"))
+        assertNull(dav.text("Pages/Trip/Clean.md"))
+        assertEquals("another folder", files.read("Pages/Trip_/Other.md"))
+        assertTrue(runBlocking { dao.all() }.all { it.localState == LocalState.CLEAN && it.syncError == null })
+        dav.requests.clear()
+        sync()
+        assertEquals(listOf("PROPFIND "), dav.requests)
+    }
+
+    @Test
+    fun `a folder deleted remotely goes when nothing in it changed`() {
+        dav.putFile("Pages/Trip/Days/One.md", "1")
+        dav.putFile("Pages/Other.md", "x")
+        sync()
+        dav.delete("Pages/Trip")
+        sync()
+        assertFalse(files.exists("Pages/Trip"))
+        assertEquals(setOf("", "Pages", "Pages/Other.md"), runBlocking { dao.all() }.map { it.path }.toSet())
+    }
+
+    @Test
+    fun `of the page settings the later version counts`() {
+        val file = PagePrefs.FILE
+        dav.putFile(file, "{}")
+        sync()
+        // The server reports everything as changed on 17 September 2026.
+        runBlocking { repo.save(file, """{"a":"here"}""") }
+        dav.putFile(file, """{"a":"there"}""")
+        sync()
+        assertEquals("""{"a":"here"}""", dav.text(file))
+
+        runBlocking { repo.save(file, """{"a":"here, earlier"}""") }
+        files.file(file).setLastModified(1_000_000_000_000)
+        dav.putFile(file, """{"a":"there, later"}""")
+        sync()
+        assertEquals("""{"a":"there, later"}""", files.read(file))
+        assertEquals(listOf(file), files.root.list()!!.toList())
+        assertEquals(LocalState.CLEAN, runBlocking { dao.get(file) }!!.localState)
     }
 
     @Test

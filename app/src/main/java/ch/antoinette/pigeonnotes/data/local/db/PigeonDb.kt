@@ -50,7 +50,9 @@ interface SyncDao {
     @Query("SELECT * FROM entries WHERE path = :path")
     fun observe(path: String): Flow<SyncEntry?>
 
-    @Query("SELECT * FROM entries WHERE path LIKE :prefix || '%'")
+    // Not LIKE: it ignores case and takes the `_` in a name for any character, so changing or
+    // deleting one folder would reach into another.
+    @Query("SELECT * FROM entries WHERE substr(path, 1, length(:prefix)) = :prefix")
     suspend fun underPrefix(prefix: String): List<SyncEntry>
 
     @Query(

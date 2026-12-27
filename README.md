@@ -47,6 +47,10 @@ A page folder opens as a tree, with a breadcrumb of where it is at the top: its 
 round button on the right opens one in place, tapping it opens it on its own screen, a long-press
 renames or deletes it), then its notes, each with its title, file name and first lines.
 
+The order and colours of the pages (Settings → Pages) and the rows of page tiles are kept in
+`/Notes/_pigeon.json`, so the phone and the
+[GNOME desktop app](https://github.com/manant02/pigeon_notes_gnome) show them alike.
+
 Images and other attachments of a note live in `Name.assets/` next to `Name.md`. Other files and
 folders (such as `_archive/`) are synced but not shown, and dot-files and dot-folders (such as
 `.obsidian/`) are skipped entirely. This keeps the folder usable with Obsidian, Zettlr or any other
@@ -59,7 +63,9 @@ changed, since Nextcloud propagates ETag changes upward. Each path then gets a t
 (local state, last agreed ETag, current remote ETag) that results in a download, upload, move,
 delete or conflict. Uploads are guarded with `If-Match` / `If-None-Match`, so a remote change is
 never silently overwritten. On a real conflict both versions are kept: the server's copy keeps the
-name and the local one is saved as a `(conflict …)` sibling. Syncing pauses while a note is open in
+name and the local one is saved as a `(conflict …)` sibling (of `_pigeon.json` just the later version
+is kept). When a folder was deleted on the server, notes in it that changed here since the last sync
+stay and bring the folder back. Syncing pauses while a note is open in
 the editor.
 
 WebDAV paths contain Nextcloud's internal user ID, which isn't the login name when you sign in with an

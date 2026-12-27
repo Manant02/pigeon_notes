@@ -110,7 +110,7 @@ class NoteListViewModel(private val graph: AppGraph, val scope: ListScope) : Vie
     val state: StateFlow<NoteListUiState> = combine(
         combine(graph.notes.notes, graph.notes.structure, query, hits) { notes, structure, q, hits -> Search(notes, structure, q, hits) },
         combine(graph.syncEngine.status, graph.notes.pendingCount) { status, pending -> status to pending },
-        combine(graph.settings.pageColors, selection.picked) { colors, picks -> colors to picks },
+        combine(graph.pageSettings.pageColors, selection.picked) { colors, picks -> colors to picks },
         expanded,
     ) { (allNotes, structure, q, found), (status, pending), (colors, picks), open ->
         val folder = (scope as? ListScope.Folder)?.path

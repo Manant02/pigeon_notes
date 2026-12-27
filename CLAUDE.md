@@ -19,6 +19,8 @@ layout. Read it first.
   name follows the H1 (`note-yyMMdd-HHmm_Title.md`, or `Title.md` directly in `Pages/`); see
   `NoteText`. Notes inside a page folder (`Pages/<Folder>/…`, any depth) are never renamed, except
   a note the app just created there, once.
+- Page order, colours and rows are in `_pigeon.json` in the notes folder, shared with the GNOME app
+  (its `core/src/page_prefs.rs`): keep the format the same in both, and keep unknown fields.
 - Dot-files and dot-folders (`.obsidian/`, `.ztr-directory`) are skipped by sync: the same folder
   is used with Obsidian and Zettlr on the desktop.
 - The owner's notes are real data. Sync changes must never lose content: on doubt, keep both
@@ -77,8 +79,8 @@ which deletes its local data.
   followed by "App not installed" (`INSTALL_FAILED_UPDATE_INCOMPATIBLE` through adb). A versionCode
   lower than the installed one fails the same way (`INSTALL_FAILED_VERSION_DOWNGRADE`); the
   installed version is shown at the bottom of the app's page in the system settings.
-- Uninstalling also deletes settings kept only on the phone: the Nextcloud login, page order, page
-  colours, page rows and the app settings. Notes come back from the server, but only after a sync
+- Uninstalling also deletes settings kept only on the phone: the Nextcloud login and the app
+  settings (page order, colours and rows are in the notes folder, see `PagePrefs`). Notes come back from the server, but only after a sync
   with nothing pending before the uninstall.
 
 ## Conventions

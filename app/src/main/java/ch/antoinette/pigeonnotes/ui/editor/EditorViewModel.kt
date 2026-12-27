@@ -228,7 +228,7 @@ class EditorViewModel(private val graph: AppGraph, initialPath: String) : ViewMo
                         val renamed = if (rename) graph.notes.renameToTitle(p, fresh) else null
                         // A standalone page's order and colour are kept by path.
                         if (renamed != null && p.substringBeforeLast('/', "") == NotesRepository.PAGES_DIR) {
-                            graph.settings.renamePageRefs(p, renamed)
+                            graph.pageSettings.renamePageRefs(p, renamed)
                         }
                     }
                 }
