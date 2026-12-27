@@ -11,6 +11,7 @@ import ch.antoinette.pigeonnotes.data.remote.DavEntry
 import ch.antoinette.pigeonnotes.data.remote.DavException
 import ch.antoinette.pigeonnotes.data.remote.WebDavClient
 import ch.antoinette.pigeonnotes.domain.NoteText
+import ch.antoinette.pigeonnotes.domain.PagePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -257,11 +258,10 @@ class SyncEngine(
                     save(SyncEntry(path, isDir = true, baseEtag = null, localState = LocalState.CLEAN))
                 } else download(path, rEtag)
 
-                Action.DeleteLocal -> {
+                Action.DeleteLocal -> if (isDir) deleteLocalDir(path) else {
                     log("$path: removed remotely, deleting local copy")
                     files.delete(path); files.pruneEmptyParents(path)
                     drop(path)
-                    if (isDir) local.keys.filter { it.startsWith("$path/") }.forEach { drop(it) }
                 }
 
                 Action.DropEntry -> drop(path)
@@ -292,6 +292,42 @@ class SyncEngine(
 
                 is Action.MoveRemote -> moveRemote(path, entry!!, action.from)
             }
+        }
+
+        /**
+         * A folder is gone from the server. What the server knew of it goes here too, but not what
+         * was written since: such notes, the assets next to them and their folders become new and
+         * bring the folder back.
+         */
+        private suspend fun deleteLocalDir(path: String) {
+            // Not from [local]: a note may have been saved since the pass started.
+            val inside = dao.underPrefix("$path/")
+            val pending = inside.filter { it.localState == LocalState.NEW || it.localState == LocalState.MODIFIED }
+            if (pending.isEmpty()) {
+                log("$path: removed remotely, deleting local copy")
+                files.delete(path); files.pruneEmptyParents(path)
+                drop(path)
+                inside.forEach { drop(it.path) }
+                return
+            }
+            log("$path: removed remotely, keeping what was not synced yet")
+            val assets = pending.filter { it.isNote }.map { it.path.dropLast(".md".length) + ".assets/" }
+            val kept = inside
+                .filter { e -> e in pending || !e.isDir && e.localState == LocalState.CLEAN && assets.any { e.path.startsWith(it) } }
+                .mapTo(HashSet()) { it.path }
+            for (e in inside) {
+                val keep = e.path in kept || e.isDir && kept.any { it.startsWith(e.path + "/") }
+                when {
+                    !keep -> {
+                        files.delete(e.path); drop(e.path)
+                    }
+                    e.localState == LocalState.NEW -> save(e)
+                    else -> save(e.copy(localState = LocalState.NEW, baseEtag = null, movedFrom = null))
+                }
+            }
+            // The pass goes on with the folders inside and then the files, so all of it goes up now.
+            dav.mkcol(path)
+            save(local.getValue(path).copy(localState = LocalState.CLEAN, baseEtag = fetchEtag(path), syncError = null))
         }
 
         private suspend fun download(path: String, etag: String?) {
@@ -335,6 +371,18 @@ class SyncEngine(
             if (localFile.exists() && tmp.readBytes().contentEquals(localFile.readBytes())) {
                 tmp.delete()
                 save(entry.copy(localState = LocalState.CLEAN, baseEtag = newEtag, movedFrom = null, syncError = null))
+                return
+            }
+            // Settings, not writing: a second copy would be of no use, so the later one counts.
+            if (path == PagePrefs.FILE && localFile.exists()) {
+                if (localFile.lastModified() > (remote[path]?.modified ?: 0L)) {
+                    tmp.delete()
+                    upload(path, entry, ifMatch = newEtag, ifNoneMatch = false)
+                } else {
+                    tmp.renameTo(localFile)
+                    remote[path]?.modified?.takeIf { it > 0 }?.let { localFile.setLastModified(it) }
+                    save(indexed(SyncEntry(path, isDir = false, baseEtag = newEtag, localState = LocalState.CLEAN)))
+                }
                 return
             }
             stats.conflicts++

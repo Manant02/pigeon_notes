@@ -63,11 +63,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import ch.antoinette.pigeonnotes.AppGraph
-import ch.antoinette.pigeonnotes.data.local.Settings
 import ch.antoinette.pigeonnotes.ui.graphViewModel
 import ch.antoinette.pigeonnotes.domain.NotesRepository
 import ch.antoinette.pigeonnotes.domain.NoteText
 import ch.antoinette.pigeonnotes.domain.Page
+import ch.antoinette.pigeonnotes.domain.PageSettings
 import ch.antoinette.pigeonnotes.ui.notes.CategoryAccent
 import ch.antoinette.pigeonnotes.ui.notes.NameDialog
 import ch.antoinette.pigeonnotes.ui.notes.color
@@ -78,7 +78,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class AppSettingsViewModel(private val graph: AppGraph) : ViewModel() {
-    val pageRows = graph.settings.pageRows
+    val pageRows = graph.pageSettings.pageRows
     val testBuilds = graph.settings.testBuilds
     val update = graph.updater.state
     val installed = graph.updater.installed
@@ -91,22 +91,22 @@ class AppSettingsViewModel(private val graph: AppGraph) : ViewModel() {
     fun checkForUpdates() = graph.updater.check(manual = true)
 
     /** Every page, in the user's saved order. */
-    val pages: Flow<List<Page>> = combine(graph.notes.structure, graph.settings.pageOrder) { s, order ->
+    val pages: Flow<List<Page>> = combine(graph.notes.structure, graph.pageSettings.pageOrder) { s, order ->
         order.mapNotNull { p -> s.pages.firstOrNull { it.path == p } } + s.pages.filter { it.path !in order }
     }
 
     val tags: Flow<List<String>> = graph.notes.structure.map { it.tags }
-    val colors: Flow<Map<String, String>> = graph.settings.pageColors
+    val colors: Flow<Map<String, String>> = graph.pageSettings.pageColors
 
     /** Set when a folder could not be deleted because files are still in it. */
     val notEmpty = MutableStateFlow<Pair<String, List<String>>?>(null)
 
     fun setPageRows(rows: Int) {
-        viewModelScope.launch { graph.settings.setPageRows(rows) }
+        viewModelScope.launch { graph.pageSettings.setPageRows(rows) }
     }
 
     fun setPageOrder(order: List<String>) {
-        viewModelScope.launch { graph.settings.setPageOrder(order) }
+        viewModelScope.launch { graph.pageSettings.setPageOrder(order) }
     }
 
     fun createPageFolder(name: String) {
@@ -121,19 +121,19 @@ class AppSettingsViewModel(private val graph: AppGraph) : ViewModel() {
     fun rename(page: Page?, path: String, newName: String) {
         viewModelScope.launch {
             val newPath = if (page is Page.Single) graph.notes.rename(path, newName) else graph.notes.renameFolder(path, newName)
-            if (newPath != path) graph.settings.renamePageRefs(path, newPath)
+            if (newPath != path) graph.pageSettings.renamePageRefs(path, newPath)
         }
     }
 
     fun setColor(page: String, accent: CategoryAccent) {
-        viewModelScope.launch { graph.settings.setPageColor(page, accent.name) }
+        viewModelScope.launch { graph.pageSettings.setPageColor(page, accent.name) }
     }
 
     fun deleteFolder(path: String) {
         viewModelScope.launch {
             when (val result = graph.notes.deleteFolder(path)) {
                 is NotesRepository.FolderDeletion.NotEmpty -> notEmpty.value = path to result.remaining
-                NotesRepository.FolderDeletion.Deleted -> graph.settings.renamePageRefs(path, null)
+                NotesRepository.FolderDeletion.Deleted -> graph.pageSettings.renamePageRefs(path, null)
             }
         }
     }
@@ -148,7 +148,7 @@ fun AppSettingsScreen(
     onBack: () -> Unit,
     vm: AppSettingsViewModel = graphViewModel { AppSettingsViewModel(it) },
 ) {
-    val pageRows by vm.pageRows.collectAsStateWithLifecycle(Settings.DEFAULT_PAGE_ROWS)
+    val pageRows by vm.pageRows.collectAsStateWithLifecycle(PageSettings.DEFAULT_PAGE_ROWS)
     val pages by vm.pages.collectAsStateWithLifecycle(emptyList())
     val tags by vm.tags.collectAsStateWithLifecycle(emptyList())
     val colors by vm.colors.collectAsStateWithLifecycle(emptyMap())
@@ -181,11 +181,11 @@ fun AppSettingsScreen(
                 supportingContent = { Text(if (pageRows == 1) "One row of page tiles" else "$pageRows rows of page tiles") },
                 trailingContent = {
                     SingleChoiceSegmentedButtonRow {
-                        Settings.PAGE_ROW_OPTIONS.forEachIndexed { i, n ->
+                        PageSettings.PAGE_ROW_OPTIONS.forEachIndexed { i, n ->
                             SegmentedButton(
                                 selected = pageRows == n,
                                 onClick = { vm.setPageRows(n) },
-                                shape = SegmentedButtonDefaults.itemShape(index = i, count = Settings.PAGE_ROW_OPTIONS.size),
+                                shape = SegmentedButtonDefaults.itemShape(index = i, count = PageSettings.PAGE_ROW_OPTIONS.size),
                                 icon = {},
                                 label = { Text("$n") },
                             )

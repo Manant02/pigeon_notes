@@ -56,7 +56,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 
     val state: StateFlow<HomeUiState> = combine(
         graph.notes.structure,
-        combine(graph.settings.pageOrder, graph.settings.pageColors, graph.settings.pageRows) { order, colors, rows -> Triple(order, colors, rows) },
+        combine(graph.pageSettings.pageOrder, graph.pageSettings.pageColors, graph.pageSettings.pageRows) { order, colors, rows -> Triple(order, colors, rows) },
         combine(graph.syncEngine.status, graph.notes.pendingCount, graph.settings.account) { status, pending, account ->
             Triple(status, pending, account != null)
         },
