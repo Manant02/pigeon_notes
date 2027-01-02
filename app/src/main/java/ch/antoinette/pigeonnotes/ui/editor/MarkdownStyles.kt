@@ -21,13 +21,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ch.antoinette.pigeonnotes.domain.markdown.BlockKind
+import ch.antoinette.pigeonnotes.domain.markdown.CheckboxHit
 import ch.antoinette.pigeonnotes.domain.markdown.InlineStyle
+import ch.antoinette.pigeonnotes.domain.markdown.InlineStyler
 import ch.antoinette.pigeonnotes.domain.markdown.ListLine
 import ch.antoinette.pigeonnotes.domain.markdown.MathHit
 import ch.antoinette.pigeonnotes.domain.markdown.Projection
@@ -46,6 +49,9 @@ class MarkdownPalette(
     val bullet: Color,
     val highlight: Color,
     val onHighlight: Color,
+    /** Fill of a ticked checkbox, and the tick on it. */
+    val checkbox: Color,
+    val onCheckbox: Color,
     val density: Density,
     /** Width of [prefix] laid out in [style], in sp — used for hanging indents. */
     private val measure: (prefix: String, style: TextStyle) -> TextUnit,
@@ -70,8 +76,29 @@ class MarkdownPalette(
     }
 
     /** Width of a list item's bullet/checkbox prefix, so wrapped lines can hang under the text. */
-    fun indentWidth(prefix: String, style: TextStyle): TextUnit =
-        widths.getOrPut(prefix + "|" + style.fontSize.value) { measure(prefix, style) }
+    fun indentWidth(prefix: String, style: TextStyle): TextUnit {
+        if (prefix.endsWith("${InlineStyler.CHECKED_BOX} ") || prefix.endsWith("${InlineStyler.UNCHECKED_BOX} ")) {
+            val before = prefix.dropLast(2)
+            val box = style.fontSize * CHECKBOX_ADVANCE_EM
+            return if (before.isEmpty()) box else (measured(before, style).value + box.value).sp
+        }
+        return measured(prefix, style)
+    }
+
+    private fun measured(text: String, style: TextStyle): TextUnit =
+        widths.getOrPut(text + "|" + style.fontSize.value) { measure(text, style) }
+
+    /**
+     * Makes the two characters of checkbox [c] in [text] invisible and as wide as the box that
+     * [drawCheckboxes] draws in their place, whatever font they come from.
+     */
+    fun checkboxSpan(c: CheckboxHit, text: String, style: TextStyle): SpanStyle {
+        val natural = measured(text.substring(c.start, c.end), style)
+        return SpanStyle(
+            color = Color.Transparent,
+            textGeometricTransform = TextGeometricTransform(scaleX = style.fontSize.value * CHECKBOX_ADVANCE_EM / natural.value),
+        )
+    }
 
     /** Wrapped lines of a list item continue under the text, not under the bullet. */
     fun hangingIndent(line: ListLine, text: String, style: TextStyle): ParagraphStyle? {
@@ -136,6 +163,9 @@ class MarkdownPalette(
                 val z = s.end.coerceIn(from, to) - from
                 if (z > a) b.addStyle(span, a, z)
             }
+            for (c in p.checkboxes) {
+                if (c.start >= from && c.end <= to) b.addStyle(checkboxSpan(c, p.text, style), c.start - from, c.end - from)
+            }
             ListItemText(from, b.toAnnotatedString(), inline)
         }
     }
@@ -186,6 +216,7 @@ class MarkdownPalette(
             val (a, z) = disp(s.start) to disp(s.end)
             if (z > a) b.addStyle(span, a, z)
         }
+        for (c in p.checkboxes) b.addStyle(checkboxSpan(c, p.text, style), disp(c.start), disp(c.end))
         for (line in p.listLines) {
             val para = hangingIndent(line, p.text, style) ?: continue
             val (a, z) = disp(line.start) to disp(line.end)
@@ -209,6 +240,8 @@ fun rememberMarkdownPalette(): MarkdownPalette {
             bullet = c.primary,
             highlight = c.tertiaryContainer,
             onHighlight = c.onTertiaryContainer,
+            checkbox = c.primary,
+            onCheckbox = c.onPrimary,
             density = density,
             measure = { prefix, style -> with(density) { measurer.measure(prefix, style).size.width.toSp() } },
         )

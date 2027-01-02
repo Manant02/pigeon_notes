@@ -19,7 +19,10 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +37,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ch.antoinette.pigeonnotes.domain.markdown.Analysis
@@ -58,6 +62,9 @@ fun ActiveBlockField(
     val output = remember(active, palette) { MarkdownOutputTransformation(active.kind, active.level, palette) }
     val input = remember(active) { EnterTransformation(active.kind, onSplit, onLeaveList, onExitBlock) }
 
+    // Only read while drawing, so a new layout redraws the checkboxes without recomposing the field.
+    var layout by remember { mutableStateOf<() -> TextLayoutResult?>({ null }) }
+
     LaunchedEffect(active) {
         focus.requestFocus()
         snapshotFlow { active.field.text.toString() }.collect { onTextChanged() }
@@ -68,6 +75,7 @@ fun ActiveBlockField(
             state = active.field,
             modifier = Modifier
                 .fillMaxWidth()
+                .drawCheckboxes(palette) { layout() }
                 .focusRequester(focus)
                 .onPreviewKeyEvent { e ->
                     // Backspace with nothing before the cursor joins the line above (Typora). IMEs send
@@ -86,6 +94,7 @@ fun ActiveBlockField(
             ),
             inputTransformation = input,
             outputTransformation = output,
+            onTextLayout = { getResult -> layout = getResult },
         )
     }
 
@@ -153,6 +162,10 @@ class MarkdownOutputTransformation(
             val bg = SpanStyle(background = style.background)
             if (a < shownStart) addStyle(bg, a, minOf(b, shownStart))
             if (b > shownEnd) addStyle(bg, maxOf(a, shownEnd), b)
+        }
+        // Last, so that no other style makes the characters under the drawn boxes visible again.
+        for (c in projection.checkboxes) {
+            if (c.end <= length) addStyle(palette.checkboxSpan(c, projection.text, base), c.start, c.end)
         }
     }
 }

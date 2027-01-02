@@ -117,6 +117,24 @@ class MarkdownTest {
     }
 
     @Test
+    fun `a task shows its source only while the cursor is next to the box`() {
+        val src = "- [ ] one\n  - [x] two"
+        val a = InlineStyler.analyze(src, BlockKind.LIST)
+        fun shown(cursor: Int, end: Int = cursor) = InlineStyler.project(a, cursor, cursorEnd = end).text
+        val rendered = "☐ one\n  ☑ two"
+        assertEquals("- [ ] one\n  ☑ two", shown(0))
+        assertEquals("right before the text", "- [ ] one\n  ☑ two", shown(src.indexOf("one")))
+        assertEquals("inside the text", rendered, shown(src.indexOf("one") + 1))
+        assertEquals("at the end of the line", rendered, shown(src.indexOf("\n")))
+        assertEquals("in the indentation", rendered, shown(src.indexOf("\n") + 1))
+        assertEquals("☐ one\n  - [x] two", shown(src.indexOf("two")))
+        assertEquals("a selection reaching the box", "- [ ] one\n  ☑ two", shown(2, src.indexOf("one") + 2))
+        // The box stays one while the text is edited, so it can still be drawn and found.
+        val box = InlineStyler.project(a, cursor = src.length).checkboxes
+        assertEquals(listOf(false, true), box.map { it.checked })
+    }
+
+    @Test
     fun `list lines expose their content start for hanging indents`() {
         val a = InlineStyler.analyze("- one\n- [ ] two", BlockKind.LIST)
         val p = InlineStyler.project(a)
