@@ -180,6 +180,7 @@ private fun ListBlockText(
                     onTextLayout = { layout = it },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .drawCheckboxes(palette) { layout }
                         .pointerInput(item) {
                             // Long press is left to the surrounding SelectionContainer.
                             detectTapGestures { pos -> tapAt(outputOffset(pos), projection, onActivate, onToggleCheckbox, onOpenLink) }
@@ -212,6 +213,7 @@ private fun StyledText(
         onTextLayout = { layout = it },
         modifier = Modifier
             .fillMaxWidth()
+            .drawCheckboxes(palette) { layout }
             .pointerInput(projection) {
                 detectTapGestures { pos -> tapAt(outputOffset(pos), projection, onActivate, onToggleCheckbox, onOpenLink) }
             },

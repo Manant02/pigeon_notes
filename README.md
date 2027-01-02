@@ -11,7 +11,8 @@ long a note is meant to live.
   rendered, and only the block you tap turns into raw Markdown for editing. Supports headings,
   lists, checkboxes, code, links, images, strikethrough and LaTeX (`$…$`, `$$…$$`), plus
   undo/redo (in the formatting bar), a table of contents that jumps to a heading, and a source
-  mode. Tap the title at the top to rename the note's file. The Markdown is kept verbatim: only the text you edit changes, so
+  mode. Checkboxes follow the Material theme and stay boxes while their item is edited; their source
+  (`- [ ]`) shows only with the cursor right next to the box. Tap the title at the top to rename the note's file. The Markdown is kept verbatim: only the text you edit changes, so
   notes stay as written for Obsidian, Typora and Nextcloud Notes on the desktop.
 - **Three tiers of notes** on one home screen: quick notes, pages and tagged notes (see below).
 - **Full-text search** over every note, the archive included: every word has to appear somewhere

@@ -88,6 +88,10 @@ object InlineStyler {
     /** Placeholder character standing in for a rendered formula in the projected text. */
     const val MATH_PLACEHOLDER = '￼'
 
+    /** Stand for `[ ]` and `[x]` in the projected text; the editor draws the actual boxes over them. */
+    const val UNCHECKED_BOX = '☐'
+    const val CHECKED_BOX = '☑'
+
     fun analyze(source: String, kind: BlockKind, level: Int = 0): Analysis {
         val styles = ArrayList<StyleRange>()
         val markers = ArrayList<Marker>()
@@ -399,9 +403,11 @@ object InlineStyler {
                     var afterBox = checkbox.endOffset
                     while (afterBox < src.length && src[afterBox] == ' ') afterBox++
                     val checked = src.substring(checkbox.startOffset, checkbox.endOffset).contains('x', ignoreCase = true)
-                    // Task items show only the box, no bullet.
-                    markers += Marker(bullet.startOffset, afterBullet, lineStart, lineEnd)
-                    markers += Marker(checkbox.startOffset, afterBox, lineStart, lineEnd, replacement = if (checked) "☑ " else "☐ ")
+                    // Task items show only the box, no bullet. The source shows only while the cursor is
+                    // right next to the box, not while it is elsewhere in the item's text.
+                    val box = if (checked) CHECKED_BOX else UNCHECKED_BOX
+                    markers += Marker(bullet.startOffset, afterBullet, bullet.startOffset, afterBox)
+                    markers += Marker(checkbox.startOffset, afterBox, bullet.startOffset, afterBox, replacement = "$box ")
                     checkboxes += CheckboxRange(checkbox.startOffset, checkbox.endOffset, checked)
                     contentStart = afterBox
                 } else if (bullet.type == MarkdownTokenTypes.LIST_BULLET) {
